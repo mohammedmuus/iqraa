@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Resource shrinking cannot see files named from Dart, so the reminder icon and the adhan sound are kept here. -->
+<!-- Resource shrinking cannot see files named from Dart, so the reminder icon, the adhan sound and the
+     player buttons shown in the notification bar and on the lock screen are kept here. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_notification,@raw/adhan_short" />
+    tools:keep="@drawable/ic_notification,@raw/adhan_short,@drawable/audio_service_*" />
