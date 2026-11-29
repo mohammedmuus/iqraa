@@ -57,6 +57,19 @@ class _AccountScreenState extends State<AccountScreen> {
     super.dispose();
   }
 
+  /// Opens the Get in touch section of the website, which has the message form and the email address.
+  Future<void> _openContact() async {
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse('${AppConfig.apiBase}/#contact'), mode: LaunchMode.externalApplication);
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened && mounted) {
+      showMessage(context, context.t('no_browser'));
+    }
+  }
+
   Future<void> _load() async {
     final services = AppScope.read(context);
     try {
@@ -216,8 +229,8 @@ class _AccountScreenState extends State<AccountScreen> {
                         leading: Icon(Icons.help_outline_rounded, size: 20, color: Palette.muted),
                         minLeadingWidth: 20,
                         title: Text(context.t('help_contact'), style: const TextStyle(fontSize: 14)),
-                        trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HelpScreen())),
+                        trailing: Icon(Icons.open_in_new_rounded, size: 17, color: Palette.muted),
+                        onTap: _openContact,
                       ),
                     ],
                   ),
@@ -391,49 +404,3 @@ class _CloseAccountScreenState extends State<CloseAccountScreen> {
   }
 }
 
-/// Help for readers: the address to write to, with a button that opens the email app.
-class HelpScreen extends StatelessWidget {
-  const HelpScreen({super.key});
-
-  Future<void> _write(BuildContext context) async {
-    var opened = false;
-    try {
-      opened = await launchUrl(Uri(scheme: 'mailto', path: AppConfig.contactMail, query: 'subject=Iqraa'), mode: LaunchMode.externalApplication);
-    } on PlatformException {
-      opened = false;
-    }
-    if (!opened && context.mounted) {
-      showMessage(context, context.t('mail_missing'));
-    }
-  }
-
-  Future<void> _copy(BuildContext context) async {
-    await Clipboard.setData(const ClipboardData(text: AppConfig.contactMail));
-    if (context.mounted) {
-      showMessage(context, context.t('email_copied'));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AuthFrame(
-      first: context.t('help_a'),
-      second: context.t('help_b'),
-      children: [
-        Text(context.t('help_body'), textAlign: TextAlign.justify),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Icon(Icons.mail_outline_rounded, size: 18, color: Palette.green),
-            const SizedBox(width: 8),
-            Expanded(child: SelectableText(AppConfig.contactMail, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Palette.ink))),
-          ],
-        ),
-        const SizedBox(height: 16),
-        BusyButton(label: context.t('email_us'), onPressed: () => _write(context)),
-        const SizedBox(height: 8),
-        BusyButton(label: context.t('copy_email'), style: BusyStyle.light, onPressed: () => _copy(context)),
-      ],
-    );
-  }
-}
