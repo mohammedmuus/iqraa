@@ -192,6 +192,19 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 12),
           ],
+          Panel(
+            color: Palette.greenSoft,
+            padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(padding: const EdgeInsets.only(top: 1), child: Icon(Icons.forum_outlined, size: 18, color: Palette.green)),
+                const SizedBox(width: 10),
+                Expanded(child: Text(context.t('scholar_banner'), style: TextStyle(fontSize: 12.5, height: 1.4, color: Palette.body))),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           if (_home == null) ...[
             if (_error is ApiException && (_error as ApiException).isOffline && services.downloads.books.isNotEmpty)
               Panel(child: Text(context.t('offline_home'), textAlign: TextAlign.center))

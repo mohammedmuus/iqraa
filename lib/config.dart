@@ -18,6 +18,7 @@ class AppConfig {
   static const teamId = String.fromEnvironment('IQRAA_APPLE_TEAM');
   static const securityMail = String.fromEnvironment('IQRAA_SECURITY_MAIL');
   static const packageName = 'tz.or.iqraa';
+  static const contactMail = 'info@iqraa.co.tz';
   static const lockAfter = Duration(minutes: 5);
 
   static List<String> get pins => certPins.split(',').map((pin) => pin.trim()).where((pin) => pin.isNotEmpty).toList();

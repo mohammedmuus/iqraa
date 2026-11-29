@@ -16,6 +16,7 @@ class DhikrStore extends ChangeNotifier {
   static const _countsKey = 'dhikr_counts';
   static const _dirtyKey = 'dhikr_dirty';
   static const _goalKey = 'dhikr_goal';
+  static const _usageKey = 'dhikr_usage';
   static const limit = 100000;
 
   final Api api;
@@ -24,6 +25,9 @@ class DhikrStore extends ChangeNotifier {
 
   List<Map<String, dynamic>> adhkar = const [];
   Map<String, Map<String, int>> _days = {};
+
+  /// Every count the reader has made on this phone, per dhikr, kept for good so their favourites can be suggested.
+  Map<String, int> _usage = {};
   Map<String, dynamic>? profile;
 
   /// The reader's own daily goal for every dhikr, or null to use each dhikr's suggested goal.
@@ -51,6 +55,18 @@ class DhikrStore extends ChangeNotifier {
     } on Object {
       _days = {};
     }
+    try {
+      final saved = prefs.getString(_usageKey);
+      _usage = saved == null ? {} : {for (final entry in (jsonDecode(saved) as Map).entries) entry.key.toString(): (entry.value as num).toInt()};
+    } on Object {
+      _usage = {};
+    }
+    // Readers who counted before usage was kept start from the days still on the phone.
+    if (_usage.isEmpty) {
+      for (final counts in _days.values) {
+        counts.forEach((slug, count) => _usage[slug] = (_usage[slug] ?? 0) + count);
+      }
+    }
     _dirty = prefs.getBool(_dirtyKey) ?? false;
     goal = prefs.getInt(_goalKey);
     notifyListeners();
@@ -71,10 +87,17 @@ class DhikrStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The adhkar this reader counts most, busiest first.
+  List<String> mostUsed({int take = 3}) {
+    final used = _usage.entries.where((entry) => entry.value > 0).toList()..sort((a, b) => b.value.compareTo(a.value));
+    return [for (final entry in used.take(take)) entry.key];
+  }
+
   void add(String slug, [int by = 1]) {
     final key = day();
     final counts = _days.putIfAbsent(key, () => {});
     counts[slug] = ((counts[slug] ?? 0) + by).clamp(0, limit);
+    _usage[slug] = ((_usage[slug] ?? 0) + by).clamp(0, 1 << 31);
     _dirty = true;
     notifyListeners();
     unawaited(_save());
@@ -140,6 +163,7 @@ class DhikrStore extends ChangeNotifier {
     _days.removeWhere((date, _) => date.compareTo(oldest) < 0);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_countsKey, jsonEncode(_days));
+    await prefs.setString(_usageKey, jsonEncode(_usage));
     await prefs.setBool(_dirtyKey, _dirty);
   }
 }

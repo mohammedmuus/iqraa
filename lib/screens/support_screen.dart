@@ -3,7 +3,10 @@ import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
 import '../core/api.dart';
 import '../core/format.dart';
 import '../core/integrity.dart';
@@ -19,6 +22,55 @@ import 'gift_status_screen.dart';
 const _presets = [1000, 5000, 10000, 50000];
 const _minimum = 500;
 const _maximum = 10000000;
+
+/// Opens the charity section of the website, where the work paid for by sadaqah is shown.
+class _CharityLink extends StatelessWidget {
+  const _CharityLink();
+
+  Future<void> _open(BuildContext context) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri.parse('${AppConfig.apiBase}/#charity'), mode: LaunchMode.externalApplication);
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened && context.mounted) {
+      showMessage(context, context.t('no_browser'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Palette.greenSoft,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: () => _open(context),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.volunteer_activism_outlined, size: 16, color: Palette.green),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  context.t('charity_work'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Palette.green),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.open_in_new_rounded, size: 14, color: Palette.green),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class SupportScreen extends StatefulWidget {
   const SupportScreen({super.key});
@@ -188,6 +240,8 @@ class _SupportScreenState extends State<SupportScreen> {
                 Text(context.t('support_body'), textAlign: TextAlign.justify),
                 const SizedBox(height: 6),
                 Text(context.t('support_cards'), style: TextStyle(fontSize: 12, color: Palette.muted)),
+                const SizedBox(height: 10),
+                const _CharityLink(),
               ],
             ),
           ),

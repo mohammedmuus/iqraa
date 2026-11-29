@@ -1,10 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../config.dart';
 import '../core/api.dart';
 import '../core/biometric.dart';
 import '../core/layout.dart';
+import '../core/prefs.dart';
 import '../core/scope.dart';
 import '../core/shield.dart';
 import '../core/strings.dart';
@@ -30,6 +34,8 @@ class _AccountScreenState extends State<AccountScreen> {
   final _name = TextEditingController();
   List<Map<String, dynamic>>? _progress;
   List<Map<String, dynamic>>? _bookmarks;
+  int _progressPage = 1;
+  int _bookmarkPage = 1;
   bool _biometricAvailable = false;
 
   @override
@@ -181,6 +187,22 @@ class _AccountScreenState extends State<AccountScreen> {
                         trailing: Text(Strings.names[services.prefs.language]!, style: TextStyle(color: Palette.muted)),
                         onTap: () => pickLanguage(context),
                       ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4, bottom: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(context.t('app_look'), style: TextStyle(fontSize: 14, color: Palette.ink)),
+                            const SizedBox(height: 8),
+                            Segmented<AppLook>(
+                              height: 34,
+                              options: [(AppLook.phone, context.t('look_phone')), (AppLook.light, context.t('look_light')), (AppLook.dark, context.t('look_dark'))],
+                              value: services.prefs.look,
+                              onChanged: services.prefs.setLook,
+                            ),
+                          ],
+                        ),
+                      ),
                       if (_biometricAvailable)
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
@@ -189,6 +211,14 @@ class _AccountScreenState extends State<AccountScreen> {
                           title: Text(context.t('quick_unlock'), style: const TextStyle(fontSize: 14)),
                           onChanged: _toggleBiometric,
                         ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.help_outline_rounded, size: 20, color: Palette.muted),
+                        minLeadingWidth: 20,
+                        title: Text(context.t('help_contact'), style: const TextStyle(fontSize: 14)),
+                        trailing: const Icon(Icons.chevron_right_rounded, size: 20),
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const HelpScreen())),
+                      ),
                     ],
                   ),
                 ),
@@ -198,14 +228,20 @@ class _AccountScreenState extends State<AccountScreen> {
                 else if (_progress!.isEmpty)
                   Panel(child: Text(context.t('no_reading'), textAlign: TextAlign.center))
                 else
-                  _Rows(rows: [for (final row in _progress!) (row['book_title'].toString(), row['chapter_title'].toString(), () => _open(row), null)]),
+                  _PagedRows(
+                    page: _progressPage,
+                    onPage: (page) => setState(() => _progressPage = page),
+                    rows: [for (final row in _progress!) (row['book_title'].toString(), row['chapter_title'].toString(), () => _open(row), null)],
+                  ),
                 _Section(title: context.t('bookmarks')),
                 if (_bookmarks == null)
                   const LoadView()
                 else if (_bookmarks!.isEmpty)
                   Panel(child: Text(context.t('no_bookmarks'), textAlign: TextAlign.center))
                 else
-                  _Rows(
+                  _PagedRows(
+                    page: _bookmarkPage,
+                    onPage: (page) => setState(() => _bookmarkPage = page),
                     rows: [
                       for (final row in _bookmarks!)
                         (
@@ -239,6 +275,31 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(padding: const EdgeInsets.fromLTRB(8, 22, 8, 8), child: Text(title.toUpperCase(), style: Theme.of(context).textTheme.headlineSmall));
+  }
+}
+
+/// Shows [_PagedRows.perPage] rows at a time, with page arrows under the list once there are more.
+class _PagedRows extends StatelessWidget {
+  const _PagedRows({required this.rows, required this.page, required this.onPage});
+
+  static const perPage = 10;
+
+  final List<(String, String, VoidCallback, VoidCallback?)> rows;
+  final int page;
+  final ValueChanged<int> onPage;
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = (rows.length / perPage).ceil();
+    // A deleted bookmark can leave the last page empty, so the page shown never goes past the last one.
+    final current = page.clamp(1, pages < 1 ? 1 : pages);
+    final start = (current - 1) * perPage;
+    return Column(
+      children: [
+        _Rows(rows: rows.sublist(start, (start + perPage).clamp(0, rows.length))),
+        Pager(page: current, pages: pages, onPage: onPage),
+      ],
+    );
   }
 }
 
@@ -325,6 +386,53 @@ class _CloseAccountScreenState extends State<CloseAccountScreen> {
         ErrorNote(_error),
         Field(label: context.t('password'), controller: _password, obscure: true, maxLength: 128, hints: const [AutofillHints.password]),
         BusyButton(label: context.t('close_account'), onPressed: _submit),
+      ],
+    );
+  }
+}
+
+/// Help for readers: the address to write to, with a button that opens the email app.
+class HelpScreen extends StatelessWidget {
+  const HelpScreen({super.key});
+
+  Future<void> _write(BuildContext context) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(Uri(scheme: 'mailto', path: AppConfig.contactMail, query: 'subject=Iqraa'), mode: LaunchMode.externalApplication);
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened && context.mounted) {
+      showMessage(context, context.t('mail_missing'));
+    }
+  }
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(const ClipboardData(text: AppConfig.contactMail));
+    if (context.mounted) {
+      showMessage(context, context.t('email_copied'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AuthFrame(
+      first: context.t('help_a'),
+      second: context.t('help_b'),
+      children: [
+        Text(context.t('help_body'), textAlign: TextAlign.justify),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Icon(Icons.mail_outline_rounded, size: 18, color: Palette.green),
+            const SizedBox(width: 8),
+            Expanded(child: SelectableText(AppConfig.contactMail, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Palette.ink))),
+          ],
+        ),
+        const SizedBox(height: 16),
+        BusyButton(label: context.t('email_us'), onPressed: () => _write(context)),
+        const SizedBox(height: 8),
+        BusyButton(label: context.t('copy_email'), style: BusyStyle.light, onPressed: () => _copy(context)),
       ],
     );
   }

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
+import '../core/dhikr_store.dart';
 import '../core/format.dart';
 import '../core/layout.dart';
 import '../core/scope.dart';
@@ -45,6 +46,8 @@ class _DhikrScreenState extends State<DhikrScreen> {
   Object? _error;
   bool _synced = false;
   final ScrollController _scroll = ScrollController();
+  final TextEditingController _search = TextEditingController();
+  String _query = '';
   final GlobalKey<_BoardsState> _boards = GlobalKey<_BoardsState>();
   final GlobalKey<_GroupsState> _groups = GlobalKey<_GroupsState>();
 
@@ -68,6 +71,7 @@ class _DhikrScreenState extends State<DhikrScreen> {
   void dispose() {
     widget.reselect?.removeListener(_backToAdhkar);
     _scroll.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -125,6 +129,49 @@ class _DhikrScreenState extends State<DhikrScreen> {
     }
   }
 
+  Widget _tile(Map<String, dynamic> dhikr) => _DhikrTile(
+        dhikr: dhikr,
+        onTap: () {
+          setState(() => _selected = dhikr['slug'].toString());
+          _toTop();
+        },
+      );
+
+  /// The search box, the reader's most used adhkar when not searching, then every dhikr that matches.
+  Widget _adhkarList(BuildContext context, DhikrStore store) {
+    final query = _plain(_query.trim());
+    final shown = query.isEmpty
+        ? store.adhkar
+        : [
+            for (final dhikr in store.adhkar)
+              if (_plain('${dhikr['label'] ?? ''} ${dhikr['arabic'] ?? ''} ${dhikr['slug'] ?? ''}').contains(query)) dhikr,
+          ];
+    final favourites = query.isEmpty
+        ? [for (final slug in store.mostUsed()) ?store.adhkar.where((d) => d['slug'] == slug).firstOrNull]
+        : const <Map<String, dynamic>>[];
+    Widget label(String text) => Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
+          child: Text(text, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Palette.muted)),
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (store.profile != null) _Totals(profile: store.profile!),
+        SearchBox(controller: _search, hint: context.t('search_adhkar'), onChanged: (value) => setState(() => _query = value)),
+        if (favourites.isNotEmpty) ...[
+          label(context.t('most_used')),
+          AdaptiveGrid(minTileWidth: 150, spacing: 8, children: [for (final dhikr in favourites) _tile(dhikr)]),
+          label(context.t('all_adhkar')),
+        ] else
+          const SizedBox(height: 10),
+        if (shown.isEmpty)
+          Panel(child: Text(context.t('no_results'), textAlign: TextAlign.center))
+        else
+          AdaptiveGrid(minTileWidth: 150, spacing: 8, children: [for (final dhikr in shown) _tile(dhikr)]),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
@@ -137,26 +184,7 @@ class _DhikrScreenState extends State<DhikrScreen> {
           ? LoadView(error: _error, onRetry: _load)
           : selected != null
           ? _Counter(dhikr: selected, onBack: () => setState(() => _selected = null))
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (store.profile != null) _Totals(profile: store.profile!),
-                AdaptiveGrid(
-                  minTileWidth: 150,
-                  spacing: 8,
-                  children: [
-                    for (final dhikr in store.adhkar)
-                      _DhikrTile(
-                        dhikr: dhikr,
-                        onTap: () {
-                          setState(() => _selected = dhikr['slug'].toString());
-                          _toTop();
-                        },
-                      ),
-                  ],
-                ),
-              ],
-            );
+          : _adhkarList(context, store);
     } else if (!services.session.signedIn) {
       body = Panel(
         child: Column(
@@ -1142,3 +1170,10 @@ class _GroupBoardScreenState extends State<GroupBoardScreen> {
     );
   }
 }
+
+/// Lower case with the Arabic vowel marks taken off and the alef forms made one, so a search typed without
+/// marks still finds the dhikr.
+String _plain(String text) => text
+    .toLowerCase()
+    .replaceAll(RegExp('[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]'), '')
+    .replaceAll(RegExp('[\u0622\u0623\u0625\u0671]'), '\u0627');
