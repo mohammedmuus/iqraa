@@ -23,7 +23,7 @@ class AppServices {
     rivals = Rivals(api, session);
     reminders.log = readingLog;
     narration.askToNotify = reminders.askPermission;
-    changes = Listenable.merge([session, prefs, downloads, narration, dhikr, reminders, rivals, giving, readingLog]);
+    changes = Listenable.merge([session, prefs, downloads, narration, dhikr, reminders, rivals, giving, ramadan, readingLog]);
     prefs.addListener(_languageChanged);
     session.addListener(_sessionChanged);
   }
@@ -66,6 +66,23 @@ class AppServices {
 
   /// Staff turn giving on in Site settings. Until then the Support tab is hidden.
   final ValueNotifier<bool> giving = ValueNotifier(false);
+
+  /// Staff show the Ramadan tab from Site settings close to Ramadan.
+  final ValueNotifier<bool> ramadan = ValueNotifier(false);
+
+  /// Surah number to chapter id for the Quran, for opening the mushaf from outside the Quran's page.
+  Future<Map<int, String>> quranChapters() async {
+    final home = await cache.load('home');
+    final id = ((home['quran'] as Map?)?['id'] ?? '').toString();
+    if (id.isEmpty) {
+      throw ApiException.local('generic');
+    }
+    final quran = await book(id);
+    return {
+      for (final row in (quran['chapters'] as List? ?? const []))
+        ((row as Map)['number'] as num).toInt(): row['id'].toString(),
+    };
+  }
 
   /// A group invite opened before signing in; the group is joined straight after sign in.
   String? pendingInvite;

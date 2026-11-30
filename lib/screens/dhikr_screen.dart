@@ -15,8 +15,9 @@ import '../theme.dart';
 import '../widgets/ui.dart';
 import 'auth_screens.dart';
 import 'onboarding_screen.dart';
+import 'ramadan_view.dart';
 
-enum _View { adhkar, rankings, groups }
+enum _View { adhkar, rankings, groups, ramadan }
 
 /// Countries offered for the country board. Names are proper nouns and stay as written.
 const countryNames = {
@@ -31,10 +32,13 @@ const countryNames = {
 };
 
 class DhikrScreen extends StatefulWidget {
-  const DhikrScreen({super.key, this.reselect});
+  const DhikrScreen({super.key, this.reselect, this.openRamadan});
 
   /// Ticks when the Dhikr tab is tapped again, which brings the reader back to the adhkar at the top.
   final Listenable? reselect;
+
+  /// Ticks when the home screen's Ramadan card is tapped.
+  final Listenable? openRamadan;
 
   @override
   State<DhikrScreen> createState() => _DhikrScreenState();
@@ -55,6 +59,7 @@ class _DhikrScreenState extends State<DhikrScreen> {
   void initState() {
     super.initState();
     widget.reselect?.addListener(_backToAdhkar);
+    widget.openRamadan?.addListener(_toRamadan);
     unawaited(_load());
   }
 
@@ -65,11 +70,16 @@ class _DhikrScreenState extends State<DhikrScreen> {
       old.reselect?.removeListener(_backToAdhkar);
       widget.reselect?.addListener(_backToAdhkar);
     }
+    if (old.openRamadan != widget.openRamadan) {
+      old.openRamadan?.removeListener(_toRamadan);
+      widget.openRamadan?.addListener(_toRamadan);
+    }
   }
 
   @override
   void dispose() {
     widget.reselect?.removeListener(_backToAdhkar);
+    widget.openRamadan?.removeListener(_toRamadan);
     _scroll.dispose();
     _search.dispose();
     super.dispose();
@@ -78,6 +88,14 @@ class _DhikrScreenState extends State<DhikrScreen> {
   void _backToAdhkar() {
     setState(() {
       _view = _View.adhkar;
+      _selected = null;
+    });
+    _toTop();
+  }
+
+  void _toRamadan() {
+    setState(() {
+      _view = _View.ramadan;
       _selected = null;
     });
     _toTop();
@@ -117,6 +135,8 @@ class _DhikrScreenState extends State<DhikrScreen> {
   Future<void> _refresh() async {
     final signedIn = AppScope.read(context).session.signedIn;
     switch (_view) {
+      case _View.ramadan:
+        await _load();
       case _View.adhkar:
         await _load();
         if (signedIn && mounted) {
@@ -178,8 +198,13 @@ class _DhikrScreenState extends State<DhikrScreen> {
     final store = services.dhikr;
     final selected = store.adhkar.where((d) => d['slug'] == _selected).firstOrNull;
     final side = Layout.page(context);
+    final ramadan = services.ramadan.value;
+    // When staff hide Ramadan while it is open, the reader lands back on the adhkar.
+    final view = _view == _View.ramadan && !ramadan ? _View.adhkar : _view;
     final Widget body;
-    if (_view == _View.adhkar) {
+    if (view == _View.ramadan) {
+      body = const RamadanView();
+    } else if (view == _View.adhkar) {
       body = store.adhkar.isEmpty
           ? LoadView(error: _error, onRetry: _load)
           : selected != null
@@ -196,7 +221,7 @@ class _DhikrScreenState extends State<DhikrScreen> {
         ),
       );
     } else {
-      body = _view == _View.rankings ? _Boards(key: _boards) : _Groups(key: _groups);
+      body = view == _View.rankings ? _Boards(key: _boards) : _Groups(key: _groups);
     }
     return PullRefresh(
       onRefresh: _refresh,
@@ -214,8 +239,13 @@ class _DhikrScreenState extends State<DhikrScreen> {
               padding: EdgeInsets.fromLTRB(side.left, 6, side.right, 6),
               child: Segmented<_View>(
                 height: 34,
-                options: [(_View.adhkar, context.t('dhikr_count')), (_View.rankings, context.t('dhikr_boards')), (_View.groups, context.t('dhikr_groups'))],
-                value: _view,
+                options: [
+                  (_View.adhkar, context.t('dhikr_count')),
+                  (_View.rankings, context.t('dhikr_boards')),
+                  (_View.groups, context.t('dhikr_groups')),
+                  if (ramadan) (_View.ramadan, context.t('ramadan')),
+                ],
+                value: view,
                 onChanged: (value) {
                   setState(() {
                     _view = value;

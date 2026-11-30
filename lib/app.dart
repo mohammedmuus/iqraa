@@ -134,6 +134,8 @@ class _IqraaAppState extends State<IqraaApp> with WidgetsBindingObserver {
       widget.services.config = config;
       widget.services.api.audioHosts = {for (final host in (config['audio_hosts'] as List? ?? const [])) host.toString()};
       widget.services.giving.value = config['giving'] == true;
+      widget.services.ramadan.value = config['ramadan'] == true;
+      unawaited(widget.services.reminders.setRamadanOpen(config['ramadan'] == true, widget.services.prefs.language));
       final platform = Map<String, dynamic>.from((config[Platform.isIOS ? 'ios' : 'android'] ?? const {}) as Map);
       final info = await PackageInfo.fromPlatform();
       final minimum = (platform['min_version'] ?? '').toString();
@@ -233,6 +235,7 @@ class _ShellState extends State<Shell> {
   int _index = 0;
   final FocusNode _searchFocus = FocusNode();
   final ValueNotifier<int> _dhikrAgain = ValueNotifier(0);
+  final ValueNotifier<int> _ramadan = ValueNotifier(0);
 
   @override
   void initState() {
@@ -244,6 +247,7 @@ class _ShellState extends State<Shell> {
   void dispose() {
     _searchFocus.dispose();
     _dhikrAgain.dispose();
+    _ramadan.dispose();
     super.dispose();
   }
 
@@ -265,10 +269,18 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final giving = AppScope.of(context).giving.value;
     final pages = [
-      HomeScreen(onSearch: _search, onLibrary: () => _go(_library), onListen: () => _go(_listen)),
+      HomeScreen(
+        onSearch: _search,
+        onLibrary: () => _go(_library),
+        onListen: () => _go(_listen),
+        onRamadan: () {
+          _go(_dhikr);
+          _ramadan.value++;
+        },
+      ),
       LibraryScreen(searchFocus: _searchFocus),
       const ListenScreen(),
-      DhikrScreen(reselect: _dhikrAgain),
+      DhikrScreen(reselect: _dhikrAgain, openRamadan: _ramadan),
       if (giving) const SupportScreen(),
     ];
     final items = [

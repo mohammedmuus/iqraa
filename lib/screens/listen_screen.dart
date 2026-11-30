@@ -216,7 +216,11 @@ class _NowPlaying extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               IconButton(tooltip: context.t('forward_10'), onPressed: () => narration.skip(10), icon: const Icon(Icons.forward_10_rounded, color: Colors.white)),
-              const SizedBox(width: 6),
+              IconButton(
+                tooltip: context.t('sleep_timer'),
+                onPressed: () => pickSleep(context),
+                icon: Icon(narration.sleepAt == null ? Icons.bedtime_outlined : Icons.bedtime_rounded, color: narration.sleepAt == null ? Colors.white : Palette.goldLight),
+              ),
               TextButton(
                 onPressed: narration.nextSpeed,
                 style: TextButton.styleFrom(backgroundColor: Colors.white, shape: const StadiumBorder(), minimumSize: const Size(56, 40)),

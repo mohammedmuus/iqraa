@@ -2,14 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
+import '../core/downloads.dart';
 import '../core/layout.dart';
 import '../core/quran.dart';
 import '../core/scope.dart';
 import '../core/strings.dart';
 import '../theme.dart';
 import '../widgets/ui.dart';
+import 'mushaf_screen.dart';
 import 'reader_screen.dart';
 
 void openBook(BuildContext context, Map<String, dynamic> book) {
@@ -182,9 +185,19 @@ class _BookScreenState extends State<BookScreen> {
                               }
                             },
                           ),
+                          const SizedBox(height: 8),
+                          BusyButton(
+                            label: context.t('mushaf_view'),
+                            style: BusyStyle.light,
+                            onPressed: () => openMushaf(
+                              context,
+                              chapters: {for (final chapter in chapters) (chapter['number'] as num).toInt(): chapter['id'].toString()},
+                              bookTitle: (book['title'] ?? '').toString(),
+                            ),
+                          ),
                         ],
                         const SizedBox(height: 8),
-                        _SaveForOffline(bookId: widget.bookId, title: (book['title'] ?? '').toString()),
+                        _SaveForOffline(bookId: widget.bookId, title: (book['title'] ?? '').toString(), chapters: _book?['quran'] == true ? chapters : null),
                         const SizedBox(height: 16),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -312,22 +325,29 @@ class _ChapterRow extends StatelessWidget {
 }
 
 /// Saves the whole book, text and narration, so it reads and plays without internet.
+/// For the Quran, given its [chapters], the reader picks which surahs to keep.
 class _SaveForOffline extends StatelessWidget {
-  const _SaveForOffline({required this.bookId, required this.title});
+  const _SaveForOffline({required this.bookId, required this.title, this.chapters});
 
   final String bookId;
   final String title;
+  final List<Map<String, dynamic>>? chapters;
 
   /// The result is shown wherever the reader is by then, since saving carries on after they leave this page.
-  Future<void> _save(BuildContext context) async {
+  Future<void> _save(BuildContext context, {Set<String>? only, bool wifiOnly = false}) async {
     final services = AppScope.read(context);
     final messenger = services.messengerKey.currentState;
     String t(String key) => Strings.of(services.prefs.language, key, {'title': title});
     try {
-      final saved = await services.downloads.save(bookId);
+      final result = await services.downloads.save(bookId, only: only, wifiOnly: wifiOnly);
+      final key = switch (result) {
+        SaveResult.saved => only == null ? 'saved_book' : 'surahs_done',
+        SaveResult.stopped => 'save_cancelled',
+        SaveResult.noWifi => 'no_wifi',
+      };
       messenger
         ?..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(t(saved ? 'saved_book' : 'save_cancelled'))));
+        ..showSnackBar(SnackBar(content: Text(t(key))));
     } on Object {
       messenger
         ?..hideCurrentSnackBar()
@@ -374,6 +394,42 @@ class _SaveForOffline extends StatelessWidget {
         ),
       );
     }
+    final surahs = chapters;
+    if (surahs != null && (!downloads.has(bookId) || downloads.partial(bookId))) {
+      final count = downloads.savedChapters(bookId).length;
+      Future<void> pick() async {
+        final choice = await showModalBottomSheet<(Set<String>, bool)>(
+          context: context,
+          backgroundColor: Palette.surface,
+          showDragHandle: true,
+          isScrollControlled: true,
+          builder: (_) => _SurahPicker(chapters: surahs, saved: downloads.savedChapters(bookId)),
+        );
+        if (choice != null && context.mounted) {
+          await _save(context, only: choice.$1, wifiOnly: choice.$2);
+        }
+      }
+
+      return Column(
+        children: [
+          if (count > 0) ...[
+            Panel(
+              padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+              child: Row(
+                children: [
+                  Icon(Icons.download_done_rounded, size: 18, color: Palette.green),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(context.t('surahs_saved', {'n': count, 'total': surahs.length}), maxLines: 2, style: TextStyle(fontSize: 12.5, color: Palette.ink))),
+                  TextButton(onPressed: () => _remove(context), child: Text(context.t('remove'), style: TextStyle(color: Palette.bad, fontSize: 12.5))),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+          BusyButton(label: context.t('save_surahs'), style: BusyStyle.light, onPressed: pick),
+        ],
+      );
+    }
     if (downloads.has(bookId)) {
       return Panel(
         padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
@@ -391,6 +447,119 @@ class _SaveForOffline extends StatelessWidget {
   }
 }
 
+/// Pick surahs to keep on the phone, with the space each takes for the chosen reciter.
+/// Returns the chosen chapter ids and whether to save only on Wi-Fi.
+class _SurahPicker extends StatefulWidget {
+  const _SurahPicker({required this.chapters, required this.saved});
+
+  final List<Map<String, dynamic>> chapters;
+  final Set<String> saved;
+
+  @override
+  State<_SurahPicker> createState() => _SurahPickerState();
+}
+
+class _SurahPickerState extends State<_SurahPicker> {
+  static const _wifiKey = 'save_wifi_only';
+  final Set<String> _chosen = {};
+  bool _wifiOnly = true;
+  late final Map<String, int> _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    final reciter = AppScope.read(context).narration.reciter;
+    _bytes = {
+      for (final chapter in widget.chapters)
+        chapter['id'].toString(): Downloads.keptTracks(chapter['tracks'] as List? ?? const [], reciter).fold<int>(0, (sum, track) => sum + Downloads.trackBytes(track)),
+    };
+    unawaited(SharedPreferences.getInstance().then((prefs) {
+      if (mounted) {
+        setState(() => _wifiOnly = prefs.getBool(_wifiKey) ?? true);
+      }
+    }));
+  }
+
+  List<String> get _open => [for (final chapter in widget.chapters) if (!widget.saved.contains(chapter['id'].toString())) chapter['id'].toString()];
+
+  static String _mb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(bytes < 10 * 1024 * 1024 ? 1 : 0);
+
+  @override
+  Widget build(BuildContext context) {
+    final open = _open;
+    final all = open.isNotEmpty && _chosen.length == open.length;
+    final total = _chosen.fold<int>(0, (sum, id) => sum + (_bytes[id] ?? 0));
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.75,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(context.t('pick_surahs'), style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: 4),
+                  Text(context.t('pick_surahs_note'), style: TextStyle(fontSize: 12.5, color: Palette.body)),
+                ],
+              ),
+            ),
+            CheckboxListTile(
+              value: all,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(context.t('all_surahs'), style: const TextStyle(fontWeight: FontWeight.w600)),
+              onChanged: open.isEmpty ? null : (value) => setState(() => value == true ? _chosen.addAll(open) : _chosen.clear()),
+            ),
+            SwitchListTile(
+              value: _wifiOnly,
+              dense: true,
+              title: Text(context.t('wifi_only')),
+              onChanged: (value) {
+                setState(() => _wifiOnly = value);
+                unawaited(SharedPreferences.getInstance().then((prefs) => prefs.setBool(_wifiKey, value)));
+              },
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.builder(
+                itemCount: widget.chapters.length,
+                itemBuilder: (context, index) {
+                  final chapter = widget.chapters[index];
+                  final id = chapter['id'].toString();
+                  final saved = widget.saved.contains(id);
+                  final size = _bytes[id] ?? 0;
+                  return CheckboxListTile(
+                    value: saved || _chosen.contains(id),
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    visualDensity: VisualDensity.compact,
+                    title: Text('${chapter['number']}. ${chapter['title'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    secondary: Text(
+                      saved ? context.t('saved_tag') : (size > 0 ? context.t('size_mb', {'mb': _mb(size)}) : ''),
+                      style: TextStyle(fontSize: 11.5, color: saved ? Palette.green : Palette.quiet),
+                    ),
+                    onChanged: saved ? null : (value) => setState(() => value == true ? _chosen.add(id) : _chosen.remove(id)),
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: BusyButton(
+                label: context.t('save_n', {'n': _chosen.length, 'mb': _mb(total)}),
+                onPressed: _chosen.isEmpty ? null : () async => Navigator.of(context).pop((Set<String>.of(_chosen), _wifiOnly)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Go to a surah and ayah, or to the start of a juz.
 class _GoToSheet extends StatefulWidget {
   const _GoToSheet();
@@ -400,16 +569,29 @@ class _GoToSheet extends StatefulWidget {
 }
 
 class _GoToSheetState extends State<_GoToSheet> {
-  bool _byJuz = false;
+  /// 0 for surah and ayah, 1 for juz, 2 for mushaf page.
+  int _by = 0;
   final TextEditingController _surah = TextEditingController();
   final TextEditingController _ayah = TextEditingController();
+  final TextEditingController _page = TextEditingController();
   String? _problem;
 
   @override
   void dispose() {
     _surah.dispose();
     _ayah.dispose();
+    _page.dispose();
     super.dispose();
+  }
+
+  void _submitPage() {
+    final page = int.tryParse(_page.text.trim());
+    if (page == null || page < 1 || page > mushafPages) {
+      setState(() => _problem = context.t('bad_page'));
+      return;
+    }
+    final (surah, ayah) = ayahAt(pageRange(page).$1);
+    Navigator.of(context).pop((surah, ayah));
   }
 
   void _submit() {
@@ -434,14 +616,32 @@ class _GoToSheetState extends State<_GoToSheet> {
           children: [
             Text(context.t('go_to'), textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 10),
-            Segmented<bool>(
+            Segmented<int>(
               height: 34,
-              options: [(false, context.t('go_surah')), (true, context.t('go_juz'))],
-              value: _byJuz,
-              onChanged: (value) => setState(() => _byJuz = value),
+              options: [(0, context.t('go_surah')), (1, context.t('go_juz')), (2, context.t('go_page'))],
+              value: _by,
+              onChanged: (value) => setState(() {
+                _by = value;
+                _problem = null;
+              }),
             ),
             const SizedBox(height: 12),
-            if (_byJuz)
+            if (_by == 2) ...[
+              TextField(
+                controller: _page,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                inputFormatters: digits,
+                onSubmitted: (_) => _submitPage(),
+                decoration: InputDecoration(labelText: context.t('page_number'), isDense: true),
+              ),
+              if (_problem != null) ...[
+                const SizedBox(height: 6),
+                Text(_problem!, style: TextStyle(fontSize: 12.5, color: Palette.bad)),
+              ],
+              const SizedBox(height: 12),
+              BusyButton(label: context.t('go'), onPressed: () async => _submitPage()),
+            ] else if (_by == 1)
               GridView.count(
                 crossAxisCount: MediaQuery.sizeOf(context).width < 360 ? 5 : 6,
                 shrinkWrap: true,

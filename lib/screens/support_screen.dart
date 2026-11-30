@@ -220,6 +220,9 @@ class _SupportScreenState extends State<SupportScreen> {
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
     final signedIn = services.session.signedIn;
+    final pesapal = services.config['gateway'] == 'pesapal';
+    // Shown while the gateway is in sandbox in Site settings, and gone once it is live, with no new app build.
+    final testing = services.config['payments_test'] == true;
     return PullRefresh(
       onRefresh: () async {
         await _loadCampaigns();
@@ -239,7 +242,18 @@ class _SupportScreenState extends State<SupportScreen> {
                 const SizedBox(height: 10),
                 Text(context.t('support_body'), textAlign: TextAlign.justify),
                 const SizedBox(height: 6),
-                Text(context.t('support_cards'), style: TextStyle(fontSize: 12, color: Palette.muted)),
+                Text(context.t(pesapal ? 'support_cards_pesapal' : 'support_cards'), style: TextStyle(fontSize: 12, color: Palette.muted)),
+                if (testing) ...[
+                  const SizedBox(height: 10),
+                  Panel(
+                    color: Palette.badSoft,
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    child: Text(
+                      context.t('pay_test_note', {'provider': (services.config['gateway_name'] ?? '').toString()}),
+                      style: TextStyle(fontSize: 12.5, color: Palette.bad),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 const _CharityLink(),
               ],
@@ -306,7 +320,7 @@ class _SupportScreenState extends State<SupportScreen> {
                       Expanded(
                         child: _Method(
                           label: context.t('card'),
-                          logos: const ['visa', 'mastercard', 'azampay'],
+                          logos: pesapal ? const ['visa', 'mastercard'] : const ['visa', 'mastercard', 'azampay'],
                           selected: _method == 'card',
                           onTap: () => setState(() => _method = 'card'),
                         ),
@@ -324,7 +338,7 @@ class _SupportScreenState extends State<SupportScreen> {
                   ),
                   if (_method == 'mobile') ...[
                     const SizedBox(height: 6),
-                    Text(context.t('mobile_money'), style: TextStyle(fontSize: 11.5, color: Palette.muted)),
+                    Text(context.t(pesapal ? 'mobile_money_pesapal' : 'mobile_money'), style: TextStyle(fontSize: 11.5, color: Palette.muted)),
                   ],
                   if (_method == 'mobile') ...[
                     const SizedBox(height: 12),

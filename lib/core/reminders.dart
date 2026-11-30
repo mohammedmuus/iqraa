@@ -44,6 +44,12 @@ class Reminders extends ChangeNotifier {
   ReadingLog? log;
   DateTime? _plannedAt;
 
+  /// Suhoor and iftar reminders, turned on in the Ramadan tab. They only run while staff show that tab.
+  bool ramadan = false;
+  bool ramadanOpen = false;
+  static const suhoorBefore = Duration(minutes: 45);
+  static const iftarBefore = Duration(minutes: 10);
+
   /// Prayer times the reader typed in, as hour and minute on the phone's clock, by prayer name.
   Map<String, (int, int)> overrides = {};
   static const prayers = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'];
@@ -105,6 +111,23 @@ class Reminders extends ChangeNotifier {
     await _changed(language);
   }
 
+  Future<void> setRamadan(bool on, String language) async {
+    ramadan = on;
+    await _changed(language);
+  }
+
+  /// Follows the Ramadan switch in Site settings, so the reminders stop when the tab is hidden.
+  Future<void> setRamadanOpen(bool open, String language) async {
+    if (open == ramadanOpen) {
+      return;
+    }
+    ramadanOpen = open;
+    notifyListeners();
+    if (enabled) {
+      await schedule(language);
+    }
+  }
+
   Future<void> setReading(bool on, String language) async {
     reading = on;
     await _changed(language);
@@ -126,6 +149,7 @@ class Reminders extends ChangeNotifier {
     promptDismissed = prefs.getBool('reminders_prompt_dismissed') ?? false;
     adhan = prefs.getBool('reminders_adhan') ?? false;
     reading = prefs.getBool('reminders_reading') ?? true;
+    ramadan = prefs.getBool('reminders_ramadan') ?? false;
     try {
       final saved = jsonDecode(prefs.getString('reminders_times') ?? '{}') as Map;
       overrides = {
@@ -288,6 +312,7 @@ class Reminders extends ChangeNotifier {
     await prefs.setBool('reminders_on', enabled);
     await prefs.setBool('reminders_adhan', adhan);
     await prefs.setBool('reminders_reading', reading);
+    await prefs.setBool('reminders_ramadan', ramadan);
     await prefs.setString('reminders_times', jsonEncode({for (final entry in overrides.entries) entry.key: [entry.value.$1, entry.value.$2]}));
     if (cityId != null) {
       await prefs.setString('reminders_city', cityId!);
@@ -328,8 +353,8 @@ class Reminders extends ChangeNotifier {
   List<_Due> _plan(PrayerTimes calculator, DateTime now, String language) {
     String t(String key, [Map<String, Object> values = const {}]) => Strings.of(language, key, values);
     final due = <_Due>[];
-    void add(ReminderKind kind, DateTime at, String title, String body, {bool prayer = false, bool reading = false}) {
-      if ((prayer || reading || kinds.contains(kind)) && at.isAfter(now.add(const Duration(minutes: 1)))) {
+    void add(ReminderKind kind, DateTime at, String title, String body, {bool prayer = false, bool reading = false, bool always = false}) {
+      if ((prayer || reading || always || kinds.contains(kind)) && at.isAfter(now.add(const Duration(minutes: 1)))) {
         due.add(_Due(kind, at, title, body, prayer: prayer, reading: reading));
       }
     }
@@ -373,7 +398,12 @@ class Reminders extends ChangeNotifier {
       if (date.weekday == DateTime.friday) {
         add(ReminderKind.friday, day.sunrise.add(const Duration(hours: 1)), t('rem_friday_title'), t('rem_friday_body'));
       }
-      if (date.weekday == DateTime.sunday || date.weekday == DateTime.wednesday) {
+      if (ramadan && ramadanOpen) {
+        add(ReminderKind.fasting, day.fajr.subtract(suhoorBefore), t('rem_suhoor_title'), t('rem_suhoor_body'), always: true);
+        add(ReminderKind.fasting, day.maghrib.subtract(iftarBefore), t('rem_iftar_title'), t('rem_iftar_body'), always: true);
+      }
+      // The Monday and Thursday fast reminder rests while Ramadan is shown.
+      if (!ramadanOpen && (date.weekday == DateTime.sunday || date.weekday == DateTime.wednesday)) {
         final tomorrow = t(date.weekday == DateTime.sunday ? 'day_monday' : 'day_thursday');
         add(ReminderKind.fasting, day.isha.add(const Duration(minutes: 30)), t('rem_fast_title'), t('rem_fast_body', {'day': tomorrow}));
       }

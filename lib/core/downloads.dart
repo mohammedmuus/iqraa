@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'json_work.dart';
 import 'narration.dart';
+
+/// How a save ended.
+enum SaveResult { saved, stopped, noWifi }
 
 /// Books saved on the phone with their chapters and narration, so they read and play without internet.
 /// Everything lives in the app's private support folder. Only public library content is stored.
@@ -56,6 +60,34 @@ class Downloads extends ChangeNotifier {
 
   bool has(String bookId) => _books.containsKey(bookId);
 
+  /// True when only some chapters of the book are saved, as when a reader picks surahs of the Quran.
+  bool partial(String bookId) => (_books[bookId] as Map?)?['partial'] == true;
+
+  /// Ids of the chapters of a book saved so far.
+  Set<String> savedChapters(String bookId) => {
+    for (final entry in _chapters.entries)
+      if (entry.value == bookId) entry.key,
+  };
+
+  /// Space audio takes on the phone, about 16 KB a second when the server does not know the file size.
+  static int trackBytes(Map track) {
+    final bytes = (track['bytes'] as num?)?.toInt() ?? 0;
+    return bytes > 0 ? bytes : ((track['seconds'] as num?)?.toInt() ?? 0) * 16000;
+  }
+
+  /// The tracks a save keeps for a chapter: every narration, and of the Quran recitations only the [reciter]'s.
+  static List<Map> keptTracks(List tracks, String? reciter) {
+    final rows = [for (final row in tracks) row as Map];
+    final arabic = rows.where((t) => t['language'] == 'ar').toList();
+    final chosen = arabic.where((t) => t['narrator'] == reciter).firstOrNull ?? arabic.firstOrNull;
+    return [for (final t in rows) if (t['language'] != 'ar' || identical(t, chosen)) t];
+  }
+
+  static Future<bool> _onWifi() async {
+    final links = await Connectivity().checkConnectivity();
+    return links.contains(ConnectivityResult.wifi) || links.contains(ConnectivityResult.ethernet);
+  }
+
   Future<Map<String, dynamic>?> book(String bookId) => _readJson(has(bookId) ? 'books/$bookId/book.json' : null);
 
   Future<Map<String, dynamic>?> chapter(String chapterId) async {
@@ -76,11 +108,18 @@ class Downloads extends ChangeNotifier {
 
   /// Saves a book with its chapters and narration. It runs on its own, so the reader can leave the book's page
   /// while it saves. Chapters come in batches, and a save that fails part way carries on from there next time.
-  /// Returns false when the reader stopped it.
-  Future<bool> save(String bookId) async {
+  /// With [only] just those chapters are saved, next to any saved before. With [wifiOnly] the save waits for
+  /// nothing: it ends when the phone is off Wi-Fi and keeps what it saved.
+  Future<SaveResult> save(String bookId, {Set<String>? only, bool wifiOnly = false}) async {
     final root = _root;
     if (root == null || progress.containsKey(bookId)) {
-      return false;
+      return SaveResult.stopped;
+    }
+    if (only != null) {
+      return _saveSome(root, bookId, only, wifiOnly);
+    }
+    if (wifiOnly && !await _onWifi()) {
+      return SaveResult.noWifi;
     }
     progress[bookId] = 0;
     notifyListeners();
@@ -164,7 +203,95 @@ class Downloads extends ChangeNotifier {
       progress.remove(bookId);
       notifyListeners();
     }
-    return !stopped;
+    return stopped ? SaveResult.stopped : SaveResult.saved;
+  }
+
+  /// Saves chosen chapters straight into the book's folder, one at a time, so stopping keeps what is done.
+  Future<SaveResult> _saveSome(Directory root, String bookId, Set<String> only, bool wifiOnly) async {
+    progress[bookId] = 0;
+    notifyListeners();
+    final folder = Directory('${root.path}/books/$bookId');
+    var result = SaveResult.saved;
+    try {
+      await Directory('${folder.path}/chapters').create(recursive: true);
+      final book = Map<String, dynamic>.from(await _retry(() => api.get('books/$bookId')) as Map);
+      await File('${folder.path}/book.json').writeAsString(jsonEncode(book));
+      final reciter = (await SharedPreferences.getInstance()).getString('reciter');
+      final chapters = [for (final row in (book['chapters'] as List? ?? const [])) Map<String, dynamic>.from(row as Map)];
+      final order = [for (final chapter in chapters) chapter['id'].toString()];
+      final wanted = [for (final id in order) if (only.contains(id) && !File('${folder.path}/chapters/$id.json').existsSync()) id];
+      final total = wanted.isEmpty ? 1 : wanted.length;
+      var done = 0;
+      final kept = <String>{};
+
+      Future<void> keep(Map<String, dynamic> data) async {
+        final chapterId = data['id'].toString();
+        final recitation = Narration.pickTrack(data, 'ar', reciter: reciter);
+        for (final entry in (data['audio'] as List? ?? const [])) {
+          final audio = entry as Map;
+          final url = (audio['url'] ?? '').toString();
+          if (url.isEmpty || (audio['language'] == 'ar' && recitation != null && audio['narrator'] != recitation['narrator'])) {
+            continue;
+          }
+          final name = 'audio/$chapterId-${audio['language']}${_extension(url)}';
+          final file = File('${folder.path}/$name');
+          if (!await file.exists()) {
+            if (_stopping.contains(bookId)) {
+              throw const _Stopped();
+            }
+            if (wifiOnly && !await _onWifi()) {
+              throw const _NoWifi();
+            }
+            await _retry(() => api.download(url, file));
+          }
+          audio['file'] = name;
+        }
+        await File('${folder.path}/chapters/$chapterId.json').writeAsString(await encodeJson(data));
+        _chapters[chapterId] = bookId;
+        kept.add(chapterId);
+        final saved = savedChapters(bookId).length;
+        _books[bookId] = {
+          for (final key in ['id', 'title', 'arabic_title', 'author', 'author_arabic', 'subject', 'cover_colour']) key: book[key],
+          'saved_at': DateTime.now().toIso8601String(),
+          'partial': saved < chapters.length,
+        };
+        await _writeIndex();
+        done++;
+        progress[bookId] = done / total;
+        notifyListeners();
+      }
+
+      // Chapters come in the server's batches of 20, asking only for batches that hold a chapter still wanted.
+      final starts = {for (final id in wanted) order.indexOf(id) ~/ 20 * 20}.toList()..sort();
+      for (final start in starts) {
+        if (_stopping.contains(bookId)) {
+          throw const _Stopped();
+        }
+        final batch = Map<String, dynamic>.from(await _retry(() => api.get('books/$bookId/chapters', query: {'start': '$start'})) as Map);
+        for (final row in (batch['results'] as List? ?? const [])) {
+          final data = Map<String, dynamic>.from(row as Map);
+          if (wanted.contains(data['id'].toString()) && !kept.contains(data['id'].toString())) {
+            await keep(data);
+          }
+        }
+      }
+      // Anything a batch did not carry is fetched on its own.
+      for (final id in wanted.where((id) => !kept.contains(id)).toList()) {
+        if (_stopping.contains(bookId)) {
+          throw const _Stopped();
+        }
+        await keep(Map<String, dynamic>.from(await _retry(() => api.get('chapters/$id')) as Map));
+      }
+    } on _Stopped {
+      result = SaveResult.stopped;
+    } on _NoWifi {
+      result = SaveResult.noWifi;
+    } finally {
+      _stopping.remove(bookId);
+      progress.remove(bookId);
+      notifyListeners();
+    }
+    return result;
   }
 
   /// Tries again after a pause when the connection drops or the server asks the app to slow down.
@@ -249,4 +376,8 @@ class Downloads extends ChangeNotifier {
 
 class _Stopped implements Exception {
   const _Stopped();
+}
+
+class _NoWifi implements Exception {
+  const _NoWifi();
 }

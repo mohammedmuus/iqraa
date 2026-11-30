@@ -47,6 +47,13 @@ class Narration extends ChangeNotifier {
 
   static const speeds = [0.75, 1.0, 1.25, 1.5];
 
+  /// Minutes the sleep timer can be set to.
+  static const sleepChoices = [15, 30, 45, 60];
+
+  /// When the sleep timer pauses playback, or null when no timer is set.
+  DateTime? sleepAt;
+  Timer? _sleep;
+
   final AudioPlayer _player = AudioPlayer();
   final List<StreamSubscription<Object?>> _subscriptions = [];
   final ValueNotifier<Duration> position = ValueNotifier(Duration.zero);
@@ -252,7 +259,24 @@ class Narration extends ChangeNotifier {
     await _player.setSpeed(speed);
   }
 
+  /// Pauses playback after [after], or clears the timer when null.
+  void setSleep(Duration? after) {
+    _sleep?.cancel();
+    _sleep = null;
+    sleepAt = after == null ? null : DateTime.now().add(after);
+    if (after != null) {
+      _sleep = Timer(after, () {
+        _sleep = null;
+        sleepAt = null;
+        notifyListeners();
+        unawaited(_player.pause());
+      });
+    }
+    notifyListeners();
+  }
+
   Future<void> stop() async {
+    setSleep(null);
     await _remember();
     await _player.stop();
     chapter = null;
@@ -297,6 +321,7 @@ class Narration extends ChangeNotifier {
 
   @override
   void dispose() {
+    _sleep?.cancel();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }

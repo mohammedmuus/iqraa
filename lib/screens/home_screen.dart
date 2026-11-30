@@ -15,15 +15,17 @@ import 'account_screen.dart';
 import 'book_screen.dart';
 import 'qibla_screen.dart';
 import 'reader_screen.dart';
+import 'ramadan_view.dart';
 import 'reminders_screen.dart';
 import 'saved_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.onSearch, required this.onLibrary, required this.onListen});
+  const HomeScreen({super.key, required this.onSearch, required this.onLibrary, required this.onListen, required this.onRamadan});
 
   final VoidCallback onSearch;
   final VoidCallback onLibrary;
   final VoidCallback onListen;
+  final VoidCallback onRamadan;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -190,6 +192,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: 12),
+          ],
+          if (services.ramadan.value) ...[
+            RamadanCard(onOpen: widget.onRamadan),
             const SizedBox(height: 12),
           ],
           Panel(

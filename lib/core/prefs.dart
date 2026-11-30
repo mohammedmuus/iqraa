@@ -16,16 +16,21 @@ enum AppLook { phone, light, dark }
 /// Kiswahili or English without changing the app language.
 class ReadingPrefs extends ChangeNotifier {
   static const sizes = [0.9, 1.0, 1.15, 1.3];
+
+  /// Arabic has its own size, since many readers want large Arabic with a normal translation.
+  static const arabicSizes = [0.9, 1.0, 1.15, 1.3, 1.5, 1.75];
   static const languages = ['en', 'sw', 'ar'];
 
   String language = 'en';
   ReadingMode mode = ReadingMode.both;
   int sizeIndex = 1;
+  int arabicSizeIndex = 1;
   ReaderTheme theme = ReaderTheme.light;
   AppLook look = AppLook.phone;
   Map<String, dynamic>? lastRead;
 
   double get textScale => sizes[sizeIndex];
+  double get arabicScale => arabicSizes[arabicSizeIndex];
   bool get arabicOnly => language == 'ar';
 
   /// The translation picked inside a book, separate from the app language: 'sw', 'en', or 'ar' for the
@@ -43,6 +48,7 @@ class ReadingPrefs extends ChangeNotifier {
     language = languages.contains(prefs.getString('language')) ? prefs.getString('language')! : 'en';
     mode = ReadingMode.values.firstWhere((value) => value.name == prefs.getString('mode'), orElse: () => ReadingMode.both);
     sizeIndex = (prefs.getInt('size') ?? 1).clamp(0, sizes.length - 1);
+    arabicSizeIndex = (prefs.getInt('arabic_size') ?? sizeIndex).clamp(0, arabicSizes.length - 1);
     final reading = prefs.getString('reading_language');
     readingLanguage = languages.contains(reading) ? reading : null;
     look = AppLook.values.firstWhere((value) => value.name == prefs.getString('app_look'), orElse: () => AppLook.phone);
@@ -84,6 +90,20 @@ class ReadingPrefs extends ChangeNotifier {
     mode = value;
     notifyListeners();
     await (await SharedPreferences.getInstance()).setString('mode', value.name);
+  }
+
+  /// Makes the translation one step larger or smaller.
+  Future<void> stepSize(int by) async {
+    sizeIndex = (sizeIndex + by).clamp(0, sizes.length - 1);
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setInt('size', sizeIndex);
+  }
+
+  /// Makes the Arabic one step larger or smaller.
+  Future<void> stepArabicSize(int by) async {
+    arabicSizeIndex = (arabicSizeIndex + by).clamp(0, arabicSizes.length - 1);
+    notifyListeners();
+    await (await SharedPreferences.getInstance()).setInt('arabic_size', arabicSizeIndex);
   }
 
   Future<void> nextSize() async {

@@ -288,6 +288,8 @@ class _VerifyScreenState extends State<VerifyScreen> {
       second: context.t('account_b'),
       children: [
         Text(context.t('code_sent_to', {'email': widget.email})),
+        const SizedBox(height: 6),
+        Text(context.t('check_spam'), style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 14),
         ErrorNote(_error),
         Field(label: context.t('code'), controller: _code, keyboard: TextInputType.number, maxLength: 6, hints: const [AutofillHints.oneTimeCode]),
@@ -368,6 +370,8 @@ class _ResetScreenState extends State<ResetScreen> {
         Field(label: context.t('email'), controller: _email, error: _fields['email'], keyboard: TextInputType.emailAddress, hints: const [AutofillHints.email]),
         if (_sent) ...[
           Text(context.t('code_sent_to', {'email': _email.text.trim()}), style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 4),
+          Text(context.t('check_spam'), style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 10),
           Field(label: context.t('code'), controller: _code, error: _fields['code'], keyboard: TextInputType.number, maxLength: 6, hints: const [AutofillHints.oneTimeCode]),
           Field(label: context.t('new_password'), controller: _password, error: _fields['password'], obscure: true, maxLength: 128, help: context.t('password_rules'), hints: const [AutofillHints.newPassword]),

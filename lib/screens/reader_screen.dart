@@ -7,6 +7,7 @@ import '../core/api.dart';
 import '../core/layout.dart';
 import '../core/narration.dart';
 import '../core/prefs.dart';
+import '../core/rating.dart';
 import '../core/scope.dart';
 import '../core/strings.dart';
 import '../theme.dart';
@@ -157,6 +158,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (bookId != null) {
       unawaited(services.readingLog.finished(bookId, chapterId, _paragraphs.length));
     }
+    unawaited(RatingPrompt.chapterFinished());
     if (celebrateIt) {
       HapticFeedback.mediumImpact();
       unawaited(celebrate(context, context.t('chapter_done'), body: context.t('chapter_done_body')));
@@ -455,7 +457,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             shape: const CircleBorder(),
                             child: InkWell(
                               customBorder: const CircleBorder(),
-                              onTap: prefs.nextSize,
+                              onTap: () => _pickTextSize(context),
                               child: SizedBox(width: 36, height: 36, child: Center(child: Text('Aa', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Palette.ink)))),
                             ),
                           ),
@@ -581,6 +583,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           translation: translation,
                           mode: mode,
                           scale: prefs.textScale,
+                          arabicScale: prefs.arabicScale,
                           look: look,
                           playing: playingHere && narration.paragraphId == id,
                           onTap: playingHere ? () => narration.seekParagraph(id) : () => setState(() => _picked = _picked == id ? null : id),
@@ -638,6 +641,47 @@ class _TopBar extends StatelessWidget {
   }
 }
 
+/// Sizes for the Arabic and the translation, set apart from each other.
+Future<void> _pickTextSize(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Palette.surface,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        child: ListenableBuilder(
+          listenable: AppScope.read(context).prefs,
+          builder: (_, _) {
+            final prefs = AppScope.read(context).prefs;
+            Widget row(String label, int index, int count, Future<void> Function(int) step) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(label, style: TextStyle(fontSize: 14, color: Palette.ink))),
+                      RoundButton(icon: Icons.remove_rounded, label: sheet.t('smaller'), onTap: index > 0 ? () => step(-1) : null),
+                      SizedBox(width: 44, child: Text('${index + 1}', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Palette.ink))),
+                      RoundButton(icon: Icons.add_rounded, label: sheet.t('larger'), onTap: index < count - 1 ? () => step(1) : null),
+                    ],
+                  ),
+                );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(sheet.t('text_size'), textAlign: TextAlign.center, style: Theme.of(sheet).textTheme.titleMedium),
+                const SizedBox(height: 8),
+                row(sheet.t('mode_arabic'), prefs.arabicSizeIndex, ReadingPrefs.arabicSizes.length, prefs.stepArabicSize),
+                row(sheet.t('translation_size'), prefs.sizeIndex, ReadingPrefs.sizes.length, prefs.stepSize),
+              ],
+            );
+          },
+        ),
+      ),
+    ),
+  );
+}
+
 /// The patterned page in light mode, a plain page in sepia and night.
 class _Page extends StatelessWidget {
   const _Page({required this.theme, required this.child});
@@ -652,7 +696,7 @@ class _Page extends StatelessWidget {
 }
 
 class _Paragraph extends StatelessWidget {
-  const _Paragraph({super.key, required this.paragraph, required this.translation, required this.mode, required this.scale, required this.look, required this.onShare, this.playing = false, this.picked = false, this.onTap, this.onRepeat});
+  const _Paragraph({super.key, required this.paragraph, required this.translation, required this.mode, required this.scale, required this.arabicScale, required this.look, required this.onShare, this.playing = false, this.picked = false, this.onTap, this.onRepeat});
 
   final Map<String, dynamic> paragraph;
   final String? translation;
@@ -663,6 +707,7 @@ class _Paragraph extends StatelessWidget {
   final bool picked;
   final ReadingMode mode;
   final double scale;
+  final double arabicScale;
   final ReaderLook look;
 
   @override
@@ -712,7 +757,7 @@ class _Paragraph extends StatelessWidget {
                   key: ValueKey('${translation ?? 'ar'}/${mode.name}/${text.isEmpty}'),
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (showArabic) ArabicText((paragraph['arabic'] ?? '').toString(), size: 25 * scale, height: 1.85, color: look.ink, number: (paragraph['number'] as num?)?.toInt()),
+                    if (showArabic) ArabicText((paragraph['arabic'] ?? '').toString(), size: 25 * arabicScale, height: 1.85, color: look.ink, number: (paragraph['number'] as num?)?.toInt()),
                     if (showArabic && showTranslation) const SizedBox(height: 4),
                     if (showTranslation)
                       Text(

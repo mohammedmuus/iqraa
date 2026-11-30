@@ -4,8 +4,49 @@ import '../core/narration.dart';
 import '../core/scope.dart';
 import '../core/strings.dart';
 import '../theme.dart';
+import 'ui.dart';
 
 String speedText(double speed) => speed == speed.roundToDouble() ? '${speed.toStringAsFixed(1)}x' : '${speed}x';
+
+/// Lets the listener pick when playback pauses on its own, or turn the timer off.
+Future<void> pickSleep(BuildContext context) async {
+  final narration = AppScope.read(context).narration;
+  final minutes = await showModalBottomSheet<int>(
+    context: context,
+    backgroundColor: Palette.surface,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(sheet.t('sleep_timer'), style: Theme.of(sheet).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            for (final choice in Narration.sleepChoices)
+              ListTile(
+                title: Text(sheet.t('sleep_minutes', {'n': choice}), style: TextStyle(fontSize: 15, color: Palette.ink)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                onTap: () => Navigator.of(sheet).pop(choice),
+              ),
+            if (narration.sleepAt != null)
+              ListTile(
+                title: Text(sheet.t('sleep_off'), style: TextStyle(fontSize: 15, color: Palette.bad)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                onTap: () => Navigator.of(sheet).pop(0),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (minutes == null || !context.mounted) {
+    return;
+  }
+  narration.setSleep(minutes == 0 ? null : Duration(minutes: minutes));
+  final at = narration.sleepAt;
+  showMessage(context, at == null ? context.t('sleep_cleared') : context.t('sleep_set', {'time': TimeOfDay.fromDateTime(at).format(context)}));
+}
 
 /// The dark narration bar from the design. Given a [chapter] it starts that chapter's narration; without one it
 /// controls whatever is playing.
@@ -76,7 +117,13 @@ class PlayerBar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 4),
+          if (current)
+            IconButton(
+              tooltip: context.t('sleep_timer'),
+              onPressed: () => pickSleep(context),
+              icon: Icon(narration.sleepAt == null ? Icons.bedtime_outlined : Icons.bedtime_rounded, color: narration.sleepAt == null ? Colors.white : Palette.goldLight, size: 20),
+            ),
           if (current)
             Semantics(
               button: true,

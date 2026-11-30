@@ -24,6 +24,9 @@ class DhikrStore extends ChangeNotifier {
   final Session session;
 
   List<Map<String, dynamic>> adhkar = const [];
+
+  /// Sahih duas for Ramadan, sent only while staff show the Ramadan tab.
+  List<Map<String, dynamic>> ramadanDuas = const [];
   Map<String, Map<String, int>> _days = {};
 
   /// Every count the reader has made on this phone, per dhikr, kept for good so their favourites can be suggested.
@@ -84,6 +87,7 @@ class DhikrStore extends ChangeNotifier {
   Future<void> loadAdhkar() async {
     final data = await cache.load('dhikr');
     adhkar = [for (final row in (data['adhkar'] as List? ?? const [])) Map<String, dynamic>.from(row as Map)];
+    ramadanDuas = [for (final row in (data['ramadan_duas'] as List? ?? const [])) Map<String, dynamic>.from(row as Map)];
     notifyListeners();
   }
 
