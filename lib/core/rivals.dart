@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'api.dart';
+import 'seasons.dart';
 import 'session.dart';
 import 'strings.dart';
 
@@ -159,10 +160,20 @@ class Rivals extends ChangeNotifier {
   }
 }
 
-/// Runs the hourly group check in the background, without the app open.
+/// Runs the background checks without the app open: the hourly group check and the Ramadan and Eid greetings.
 @pragma('vm:entry-point')
 void rivalsDispatcher() {
   Workmanager().executeTask((name, input) async {
+    if (name == Seasons.task) {
+      try {
+        final api = Api(Session());
+        await api.init();
+        await Seasons.check(Map<String, dynamic>.from(await api.get('config') as Map));
+      } on Object {
+        // Tried again at the next check.
+      }
+      return true;
+    }
     if (name != Rivals.task) {
       return true;
     }

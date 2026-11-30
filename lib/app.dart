@@ -15,6 +15,7 @@ import 'core/lamp.dart';
 import 'core/layout.dart';
 import 'core/payments.dart';
 import 'core/scope.dart';
+import 'core/seasons.dart';
 import 'core/shield.dart';
 import 'core/strings.dart';
 import 'screens/auth_screens.dart';
@@ -135,7 +136,8 @@ class _IqraaAppState extends State<IqraaApp> with WidgetsBindingObserver {
       widget.services.api.audioHosts = {for (final host in (config['audio_hosts'] as List? ?? const [])) host.toString()};
       widget.services.giving.value = config['giving'] == true;
       widget.services.ramadan.value = config['ramadan'] == true;
-      unawaited(widget.services.reminders.setRamadanOpen(config['ramadan'] == true, widget.services.prefs.language));
+      unawaited(Seasons.check(config));
+      unawaited(widget.services.reminders.setRamadanOpen(config['ramadan'] == true, config['ramadan_nights'] == true, widget.services.prefs.language));
       final platform = Map<String, dynamic>.from((config[Platform.isIOS ? 'ios' : 'android'] ?? const {}) as Map);
       final info = await PackageInfo.fromPlatform();
       final minimum = (platform['min_version'] ?? '').toString();

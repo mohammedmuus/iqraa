@@ -47,6 +47,10 @@ class Reminders extends ChangeNotifier {
   /// Suhoor and iftar reminders, turned on in the Ramadan tab. They only run while staff show that tab.
   bool ramadan = false;
   bool ramadanOpen = false;
+
+  /// A nightly Tarawih and sadaqah reminder after Isha, sent to every reader while staff tick it in Site settings.
+  bool ramadanNights = false;
+  static const tarawihAfter = Duration(minutes: 20);
   static const suhoorBefore = Duration(minutes: 45);
   static const iftarBefore = Duration(minutes: 10);
 
@@ -116,12 +120,13 @@ class Reminders extends ChangeNotifier {
     await _changed(language);
   }
 
-  /// Follows the Ramadan switch in Site settings, so the reminders stop when the tab is hidden.
-  Future<void> setRamadanOpen(bool open, String language) async {
-    if (open == ramadanOpen) {
+  /// Follows the Ramadan switches in Site settings, so the reminders stop when they are turned off.
+  Future<void> setRamadanOpen(bool open, bool nights, String language) async {
+    if (open == ramadanOpen && (open && nights) == ramadanNights) {
       return;
     }
     ramadanOpen = open;
+    ramadanNights = open && nights;
     notifyListeners();
     if (enabled) {
       await schedule(language);
@@ -401,6 +406,9 @@ class Reminders extends ChangeNotifier {
       if (ramadan && ramadanOpen) {
         add(ReminderKind.fasting, day.fajr.subtract(suhoorBefore), t('rem_suhoor_title'), t('rem_suhoor_body'), always: true);
         add(ReminderKind.fasting, day.maghrib.subtract(iftarBefore), t('rem_iftar_title'), t('rem_iftar_body'), always: true);
+      }
+      if (ramadanNights) {
+        add(ReminderKind.fasting, day.isha.add(tarawihAfter), t('rem_tarawih_title'), t('rem_tarawih_body'), always: true);
       }
       // The Monday and Thursday fast reminder rests while Ramadan is shown.
       if (!ramadanOpen && (date.weekday == DateTime.sunday || date.weekday == DateTime.wednesday)) {

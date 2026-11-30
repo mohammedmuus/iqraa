@@ -83,6 +83,7 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>tz.or.iqraa.rivals</string>
+		<string>tz.or.iqraa.seasons</string>
 	</array>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>

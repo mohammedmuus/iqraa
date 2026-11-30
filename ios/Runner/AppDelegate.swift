@@ -19,6 +19,7 @@ import workmanager_apple
     // iOS only accepts background task handlers while the app is launching. Registering the hourly group
     // check here stops the later call from Dart registering it too late, which iOS answers by closing the app.
     WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "tz.or.iqraa.rivals", earliestBeginInSeconds: NSNumber(value: 60 * 60))
+    WorkmanagerPlugin.registerPeriodicTask(withIdentifier: "tz.or.iqraa.seasons", earliestBeginInSeconds: NSNumber(value: 6 * 60 * 60))
     WorkmanagerPlugin.registerLaunchHandlers()
     WorkmanagerPlugin.setPluginRegistrantCallback { registry in
       GeneratedPluginRegistrant.register(with: registry)

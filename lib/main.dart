@@ -9,6 +9,7 @@ import 'package:workmanager/workmanager.dart';
 import 'app.dart';
 import 'core/rivals.dart';
 import 'core/scope.dart';
+import 'core/seasons.dart';
 import 'core/shield.dart';
 import 'theme.dart';
 
@@ -32,6 +33,7 @@ Future<void> main() async {
   await services.rivals.load();
   if (Platform.isAndroid || Platform.isIOS) {
     await Workmanager().initialize(rivalsDispatcher);
+    unawaited(Seasons.start());
   }
   unawaited(Shield.start(services.session));
   runApp(IqraaApp(services: services));
