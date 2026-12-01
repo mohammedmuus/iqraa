@@ -56,6 +56,10 @@ class ReaderScreen extends StatefulWidget {
 class _ReaderScreenState extends State<ReaderScreen> {
   Map<String, dynamic>? _chapter;
 
+  /// The reader's bookmarks in this chapter. The bookmark button shows filled while there is one, and a second
+  /// tap removes it.
+  List<Map<String, dynamic>> _marks = const [];
+
   /// The chapter's paragraphs, read once when it loads rather than on every redraw.
   List<Map<String, dynamic>> _paragraphs = const [];
   Object? _error;
@@ -261,6 +265,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         unawaited(services.api
             .put('progress/${book['id']}', body: {'chapter': data['id'], 'language': services.prefs.translation ?? 'ar'}, auth: true)
             .then<void>((_) {}, onError: (Object _) {}));
+        unawaited(_loadMarks(data['id'].toString()));
       }
     } on ApiException catch (error) {
       if (mounted) {
@@ -269,11 +274,39 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  Future<void> _loadMarks(String chapterId) async {
+    try {
+      final rows = await AppScope.read(context).api.get('bookmarks', auth: true) as List;
+      if (mounted) {
+        setState(() => _marks = [for (final row in rows) if ((row as Map)['chapter'].toString() == chapterId) Map<String, dynamic>.from(row)]);
+      }
+    } on ApiException {
+      // The button simply shows empty until the list loads.
+    }
+  }
+
   /// Bookmarks the paragraph being narrated, or else the first paragraph showing at the top of the screen.
+  /// When this chapter already has a bookmark, the tap removes it instead.
   Future<void> _bookmark() async {
     final services = AppScope.read(context);
     if (!services.session.signedIn) {
       showMessage(context, context.t('sign_in_bookmark'));
+      return;
+    }
+    if (_marks.isNotEmpty) {
+      try {
+        for (final mark in _marks) {
+          await services.api.delete('bookmarks/${mark['id']}', auth: true);
+        }
+        if (mounted) {
+          setState(() => _marks = const []);
+          showMessage(context, context.t('bookmark_removed'));
+        }
+      } on ApiException catch (error) {
+        if (mounted) {
+          showMessage(context, context.describe(error));
+        }
+      }
       return;
     }
     final paragraphs = (_chapter?['paragraphs'] as List? ?? const []);
@@ -293,8 +326,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       return;
     }
     try {
-      await services.api.post('bookmarks', body: {'paragraph': target}, auth: true);
+      final saved = Map<String, dynamic>.from(await services.api.post('bookmarks', body: {'paragraph': target}, auth: true) as Map);
       if (mounted) {
+        setState(() => _marks = [saved]);
         showMessage(context, context.t('bookmarked'));
       }
     } on ApiException catch (error) {
@@ -446,7 +480,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             ),
                           ),
                         ),
-                        RoundButton(icon: Icons.bookmark_border_rounded, label: context.t('bookmark'), onTap: _bookmark),
+                        RoundButton(
+                          icon: _marks.isEmpty ? Icons.bookmark_border_rounded : Icons.bookmark_rounded,
+                          label: _marks.isEmpty ? context.t('bookmark') : context.t('remove_bookmark'),
+                          onTap: _bookmark,
+                        ),
                         const SizedBox(width: 6),
                         Semantics(
                           button: true,

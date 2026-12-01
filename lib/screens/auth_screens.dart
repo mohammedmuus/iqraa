@@ -166,6 +166,10 @@ class _SignInScreenState extends State<SignInScreen> {
     setState(() {
       _error = error.fields.isEmpty ? context.describe(error) : null;
       _fields = error.fields;
+      // An email that already has an account goes straight to the sign in tab, with the email kept.
+      if (error.code == 'email_taken') {
+        _register = false;
+      }
     });
   }
 
