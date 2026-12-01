@@ -135,8 +135,15 @@ class _SupportScreenState extends State<SupportScreen> {
   }
 
   String? _dollarGuide(BuildContext context) {
-    final rate = _usdRate(context);
     final amount = int.tryParse(_amount.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+    final config = AppScope.of(context).config;
+    // PayPal charges cards in US dollars, rounded to the cent and never below one dollar, the same as the server.
+    final paypalRate = (config['usd_rate'] as num?)?.toDouble() ?? 0;
+    if (config['cards'] == 'paypal' && _payMethod(config) == 'card' && paypalRate > 0 && amount > 0) {
+      final usd = (amount / paypalRate * 100).round() / 100;
+      return context.t('paypal_usd', {'amount': dollars(usd < 1 ? 1 : usd)});
+    }
+    final rate = _usdRate(context);
     if (rate <= 0 || amount <= 0) {
       return null;
     }
@@ -172,10 +179,14 @@ class _SupportScreenState extends State<SupportScreen> {
     }
   }
 
+  /// The chosen way to pay, falling back to card while mobile money is not open.
+  String _payMethod(Map<String, dynamic> config) => config['mobile_money'] == false ? 'card' : _method;
+
   Future<void> _give() async {
     final services = AppScope.read(context);
+    final method = _payMethod(services.config);
     final amount = int.tryParse(_amount.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-    final phone = _method == 'mobile' ? Payments.phone(_phone.text) : '';
+    final phone = method == 'mobile' ? Payments.phone(_phone.text) : '';
     setState(() {
       _error = null;
       _fields = {
@@ -187,7 +198,7 @@ class _SupportScreenState extends State<SupportScreen> {
       return;
     }
     // Mobile money on iPhone goes through the website in Safari, outside the app, as Apple asks of donation apps.
-    if (Platform.isIOS && _method == 'mobile') {
+    if (Platform.isIOS && method == 'mobile') {
       await Payments.openSecurePage(Payments.websiteGiving);
       return;
     }
@@ -196,7 +207,7 @@ class _SupportScreenState extends State<SupportScreen> {
         'donations',
         auth: true,
         headers: await Integrity.headers(services.api),
-        body: {'amount': amount, 'method': _method, 'phone': phone, 'platform': Platform.isIOS ? 'ios' : 'android', 'campaign': _campaign},
+        body: {'amount': amount, 'method': method, 'phone': phone, 'platform': Platform.isIOS ? 'ios' : 'android', 'campaign': _campaign},
       ) as Map);
       final reference = (data['gift'] as Map)['reference'].toString();
       if (data['pay_url'] != null) {
@@ -221,6 +232,10 @@ class _SupportScreenState extends State<SupportScreen> {
     final services = AppScope.of(context);
     final signedIn = services.session.signedIn;
     final pesapal = services.config['gateway'] == 'pesapal';
+    final paypal = services.config['cards'] == 'paypal';
+    // Older servers do not send mobile_money, so only an explicit false hides it.
+    final mobileOpen = services.config['mobile_money'] != false;
+    final method = _payMethod(services.config);
     // Shown while the gateway is in sandbox in Site settings, and gone once it is live, with no new app build.
     final testing = services.config['payments_test'] == true;
     return PullRefresh(
@@ -242,7 +257,7 @@ class _SupportScreenState extends State<SupportScreen> {
                 const SizedBox(height: 10),
                 Text(context.t('support_body'), textAlign: TextAlign.justify),
                 const SizedBox(height: 6),
-                Text(context.t(pesapal ? 'support_cards_pesapal' : 'support_cards'), style: TextStyle(fontSize: 12, color: Palette.muted)),
+                Text(context.t(paypal ? 'support_cards_paypal' : (pesapal ? 'support_cards_pesapal' : 'support_cards')), style: TextStyle(fontSize: 12, color: Palette.muted)),
                 if (testing) ...[
                   const SizedBox(height: 10),
                   Panel(
@@ -320,27 +335,33 @@ class _SupportScreenState extends State<SupportScreen> {
                       Expanded(
                         child: _Method(
                           label: context.t('card'),
-                          logos: pesapal ? const ['visa', 'mastercard'] : const ['visa', 'mastercard', 'azampay'],
-                          selected: _method == 'card',
+                          logos: pesapal || paypal ? const ['visa', 'mastercard'] : const ['visa', 'mastercard', 'azampay'],
+                          selected: method == 'card',
                           onTap: () => setState(() => _method = 'card'),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _Method(
-                          label: context.t('pay_mobile'),
-                          logos: const ['mixx', 'airtel', 'halopesa'],
-                          selected: _method == 'mobile',
-                          onTap: () => setState(() => _method = 'mobile'),
+                      if (mobileOpen) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _Method(
+                            label: context.t('pay_mobile'),
+                            logos: const ['mixx', 'airtel', 'halopesa'],
+                            selected: method == 'mobile',
+                            onTap: () => setState(() => _method = 'mobile'),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
-                  if (_method == 'mobile') ...[
+                  if (!mobileOpen) ...[
+                    const SizedBox(height: 6),
+                    Text(context.t('mobile_closed'), style: TextStyle(fontSize: 11.5, color: Palette.muted)),
+                  ],
+                  if (method == 'mobile') ...[
                     const SizedBox(height: 6),
                     Text(context.t(pesapal ? 'mobile_money_pesapal' : 'mobile_money'), style: TextStyle(fontSize: 11.5, color: Palette.muted)),
                   ],
-                  if (_method == 'mobile') ...[
+                  if (method == 'mobile') ...[
                     const SizedBox(height: 12),
                     Field(label: context.t('phone'), controller: _phone, error: _fields['phone'], keyboard: TextInputType.phone, maxLength: 16, hints: const [AutofillHints.telephoneNumber]),
                   ],
