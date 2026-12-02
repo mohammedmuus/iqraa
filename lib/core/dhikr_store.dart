@@ -17,6 +17,7 @@ class DhikrStore extends ChangeNotifier {
   static const _dirtyKey = 'dhikr_dirty';
   static const _goalKey = 'dhikr_goal';
   static const _usageKey = 'dhikr_usage';
+  static const _roundsKey = 'dhikr_rounds';
   static const limit = 100000;
 
   final Api api;
@@ -35,6 +36,11 @@ class DhikrStore extends ChangeNotifier {
 
   /// The reader's own daily goal for every dhikr, or null to use each dhikr's suggested goal.
   int? goal;
+
+  /// Where the current round of each dhikr started, as a share of today's total. A finished goal starts a new round
+  /// from zero on the counter while the day's total, and so the rankings, keep everything counted.
+  Map<String, int> _rounds = {};
+  String _roundDay = '';
   bool _dirty = false;
   Timer? _syncSoon;
 
@@ -44,6 +50,29 @@ class DhikrStore extends ChangeNotifier {
   }
 
   int today(String slug) => _days[day()]?[slug] ?? 0;
+
+  /// The count of the current round, which is what the counter shows.
+  int round(String slug) {
+    _freshRounds();
+    return (today(slug) - (_rounds[slug] ?? 0)).clamp(0, limit);
+  }
+
+  /// Starts a new round of this dhikr from zero. Nothing counted today is lost.
+  Future<void> newRound(String slug) async {
+    _freshRounds();
+    _rounds[slug] = today(slug);
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_roundsKey, jsonEncode({'day': _roundDay, 'starts': _rounds}));
+  }
+
+  void _freshRounds() {
+    final now = day();
+    if (_roundDay != now) {
+      _roundDay = now;
+      _rounds = {};
+    }
+  }
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -69,6 +98,16 @@ class DhikrStore extends ChangeNotifier {
       for (final counts in _days.values) {
         counts.forEach((slug, count) => _usage[slug] = (_usage[slug] ?? 0) + count);
       }
+    }
+    try {
+      final saved = prefs.getString(_roundsKey);
+      final rounds = saved == null ? null : jsonDecode(saved) as Map;
+      if (rounds != null && rounds['day'] == day()) {
+        _roundDay = day();
+        _rounds = {for (final entry in (rounds['starts'] as Map).entries) entry.key.toString(): (entry.value as num).toInt()};
+      }
+    } on Object {
+      _rounds = {};
     }
     _dirty = prefs.getBool(_dirtyKey) ?? false;
     goal = prefs.getInt(_goalKey);

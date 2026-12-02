@@ -51,8 +51,43 @@ class _GoalChoices extends StatelessWidget {
   final int? current;
   final ValueChanged<int?> onPick;
 
+  /// Asks for the reader's own number, from 1 to 100,000.
+  Future<void> _own(BuildContext context) async {
+    final field = TextEditingController(text: current != null && !goals.contains(current) ? '$current' : '');
+    final value = await showDialog<int>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(context.t('goal_own_title')),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          maxLength: 6,
+          decoration: InputDecoration(counterText: '', helperText: context.t('goal_own_help')),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialog).pop(), child: Text(context.t('cancel'))),
+          TextButton(
+            onPressed: () {
+              final number = int.tryParse(field.text.trim()) ?? 0;
+              if (number >= 1 && number <= 100000) {
+                Navigator.of(dialog).pop(number);
+              }
+            },
+            child: Text(context.t('save')),
+          ),
+        ],
+      ),
+    );
+    field.dispose();
+    if (value != null) {
+      onPick(value);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final own = current != null && !goals.contains(current);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -64,6 +99,14 @@ class _GoalChoices extends StatelessWidget {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             onTap: () => onPick(goal),
           ),
+        ListTile(
+          dense: true,
+          title: Text(own ? context.t('goal_n', {'n': current!}) : context.t('goal_own'), style: TextStyle(fontSize: 14, color: Palette.ink)),
+          subtitle: own ? Text(context.t('goal_own'), style: TextStyle(fontSize: 12, color: Palette.muted)) : null,
+          trailing: own ? Icon(Icons.check_rounded, color: Palette.green, size: 20) : Icon(Icons.edit_outlined, color: Palette.muted, size: 18),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          onTap: () => _own(context),
+        ),
       ],
     );
   }

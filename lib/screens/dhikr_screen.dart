@@ -375,9 +375,29 @@ class _Counter extends StatelessWidget {
     store.add(dhikr['slug'].toString());
     if (count + 1 == goal) {
       HapticFeedback.heavyImpact();
-      unawaited(celebrate(context, context.t('goal_reached')));
+      unawaited(_finished(context, goal));
     } else {
       HapticFeedback.selectionClick();
+    }
+  }
+
+  /// A finished goal: a word of congratulation, the counter back to zero for a new round, and the choice of what next.
+  Future<void> _finished(BuildContext context, int goal) async {
+    final store = AppScope.read(context).dhikr;
+    final slug = dhikr['slug'].toString();
+    final next = await showDialog<_Next>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialog) => _RoundDone(label: (dhikr['label'] ?? '').toString(), goal: goal),
+    );
+    await store.newRound(slug);
+    if (!context.mounted) {
+      return;
+    }
+    if (next == _Next.newGoal) {
+      await pickGoal(context);
+    } else if (next == _Next.other) {
+      onBack();
     }
   }
 
@@ -386,7 +406,8 @@ class _Counter extends StatelessWidget {
     final store = AppScope.of(context).dhikr;
     final slug = dhikr['slug'].toString();
     final goal = store.goalFor(dhikr);
-    final count = store.today(slug);
+    final count = store.round(slug);
+    final total = store.today(slug);
     final meaning = _meaning(context, dhikr);
     return Column(
       children: [
@@ -409,7 +430,7 @@ class _Counter extends StatelessWidget {
             final size = math.min(box.maxWidth * 0.8, 280.0);
             return Semantics(
               button: true,
-              label: '${dhikr['label']}, ${context.t('today_goal', {'count': count, 'goal': goal})}',
+              label: '${dhikr['label']}, ${context.t('round_of', {'count': count, 'goal': goal})}',
               child: GestureDetector(
                 onTap: () => _count(context, count, goal),
                 child: SizedBox(
@@ -422,7 +443,8 @@ class _Counter extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           FittedBox(child: Text(whole(count), style: TextStyle(fontSize: size * 0.22, fontWeight: FontWeight.w500, letterSpacing: -2, color: Palette.ink))),
-                          Text(context.t('today_goal', {'count': whole(count), 'goal': whole(goal)}), style: TextStyle(fontSize: 12, color: Palette.muted)),
+                          Text(context.t('round_of', {'count': whole(count), 'goal': whole(goal)}), style: TextStyle(fontSize: 12, color: Palette.muted)),
+                          if (total != count) Text(context.t('today_total', {'n': whole(total)}), style: TextStyle(fontSize: 11, color: Palette.quiet)),
                         ],
                       ),
                     ),
@@ -449,6 +471,57 @@ class _Counter extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+enum _Next { again, newGoal, other }
+
+/// Shown when the counter reaches the goal. It waits for a choice, so a fast tap cannot skip past it.
+class _RoundDone extends StatelessWidget {
+  const _RoundDone({required this.label, required this.goal});
+
+  final String label;
+  final int goal;
+
+  @override
+  Widget build(BuildContext context) {
+    void pick(_Next next) => Navigator.of(context).pop(next);
+    return Dialog(
+      backgroundColor: Palette.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.4, end: 1),
+                duration: const Duration(milliseconds: 520),
+                curve: Curves.elasticOut,
+                builder: (context, value, child) => Transform.scale(scale: value, child: child),
+                child: Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(color: Palette.greenSoft, shape: BoxShape.circle),
+                  child: Icon(Icons.check_rounded, color: Palette.green, size: 36),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(context.t('round_done_title'), textAlign: TextAlign.center, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: Palette.ink)),
+              const SizedBox(height: 4),
+              Text(context.t('round_done', {'n': whole(goal), 'dhikr': label}), textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: Palette.body)),
+              const SizedBox(height: 18),
+              BusyButton(label: context.t('round_again'), style: BusyStyle.green, onPressed: () async => pick(_Next.again)),
+              const SizedBox(height: 8),
+              BusyButton(label: context.t('round_new_goal'), style: BusyStyle.light, onPressed: () async => pick(_Next.newGoal)),
+              TextButton(onPressed: () => pick(_Next.other), child: Text(context.t('round_other'), style: TextStyle(color: Palette.muted))),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
